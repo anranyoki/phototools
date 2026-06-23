@@ -58,7 +58,7 @@
     .btn-blue{background:#e8f1ff;color:#155aa5;border:1px solid #bdd8ff}
     button:disabled{opacity:.45;cursor:not-allowed}
     .preview-box{min-height:600px;display:flex;align-items:center;justify-content:center;background:#fafafa;border-radius:16px;border:1px dashed #ccc;overflow:auto;position:relative;padding:12px}
-    canvas{display:block;max-width:100%;height:auto;touch-action:none}
+    canvas{display:block;max-width:100%;height:auto;touch-action:none}.result-img{display:block;max-width:100%;height:auto;border-radius:12px}.save-hint{margin-top:12px;color:#555;font-size:15px;line-height:1.7;text-align:center}
     .empty{color:#888;text-align:center;line-height:1.8;padding:28px;font-size:16px}
     .status{margin-top:12px;color:#555;font-size:14px;line-height:1.6;white-space:pre-wrap}
     .drag-tip{margin-top:10px;background:#fff6f6;border:1px solid #f1b6b6;color:#8f2323;border-radius:12px;padding:12px 13px;font-size:14px;line-height:1.7}
@@ -933,6 +933,47 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 700);
 }
 
+let lastResultUrl = null;
+
+function showResultImage(blob, filename) {
+  if (lastResultUrl) URL.revokeObjectURL(lastResultUrl);
+  lastResultUrl = URL.createObjectURL(blob);
+
+  previewBox.innerHTML = "";
+  const box = document.createElement("div");
+
+  const img = document.createElement("img");
+  img.src = lastResultUrl;
+  img.className = "result-img";
+  img.alt = filename;
+
+  const hint = document.createElement("div");
+  hint.className = "save-hint";
+  hint.innerHTML = "已生成图片。<br>手机上可以长按图片，选择“保存到照片 / 存储图像”。";
+
+  box.appendChild(img);
+  box.appendChild(hint);
+  previewBox.appendChild(box);
+}
+
+async function tryShareImage(blob, filename) {
+  const file = new File([blob], filename, { type: "image/jpeg" });
+
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: "水印照片"
+      });
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  return false;
+}
+
 downloadBtn.addEventListener("click", async () => {
   if (!validate(true)) return;
   const photo = getPhotoFile(), watermark = getWatermarkFile();
@@ -942,11 +983,20 @@ downloadBtn.addEventListener("click", async () => {
   try {
     if (!previewState.canvas || mode === "crop") await buildWatermarkPreview(false);
     setStatus("正在生成……");
+
     const outCanvas = await renderFullWatermarked(photo, watermark);
     const blob = await canvasToBlob(outCanvas);
     const baseName = photo.name.replace(/\.[^.]+$/, "");
-    downloadBlob(blob, `${baseName}_watermarked.jpg`);
-    setStatus("生成完成。");
+    const filename = `${baseName}_watermarked.jpg`;
+
+    showResultImage(blob, filename);
+
+    const shared = await tryShareImage(blob, filename);
+    if (!shared) {
+      downloadBlob(blob, filename);
+    }
+
+    setStatus("生成完成。手机上如果没有自动保存，请长按预览图保存到相册。");
   } catch(err) {
     console.error(err);
     setStatus("生成失败，请重试。");
